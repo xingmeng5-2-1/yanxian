@@ -13,7 +13,6 @@ using System.Linq;
 #else
 [assembly:System.Reflection.AssemblyTitle("沿线 · 应用转发中继")]
 #endif
-[assembly:System.Reflection.AssemblyVersion("2.0.0.0")]
 [assembly:System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly:System.Reflection.AssemblyProduct("沿线 · 应用代理")]
 internal static class Checks

@@ -78,13 +78,14 @@ internal partial class App
     [STAThread]
     static int Main(string[] args){
         using(var mx=new Mutex(true,@"Local\AlongLine_UI_v1",out bool owned)){
-            if(!owned){MessageBox.Show("沿线已在运行。请先退出正在运行的版本，再打开 2.0。","沿线");return 1;}
+            if(!owned){MessageBox.Show("沿线已在运行。请先退出正在运行的版本，再打开沿线。","沿线");return 1;}
             App self=null;
             try{
                 Bundle.Init();
                 System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
                 var app=new Application();
                 self=new App();self.Init(false);
+                self.w.ContentRendered+=(s,e)=>UpdateFiles.NotifyReady(args);
                 app.Run(self.w);
                 return 0;
             }catch(Exception e){
@@ -103,6 +104,7 @@ internal partial class App
         add=Get<Button>("AddBtn");pick=Get<Button>("PickBtn");remove=Get<Button>("RemoveBtn");test=Get<Button>("TestBtn");go=Get<Button>("StartBtn");toggle=Get<Button>("ToggleBtn");
         pt=Get<TextBlock>("ProxyText");title=Get<TextBlock>("StateTitle");info=Get<TextBlock>("StateHint");flows=Get<TextBlock>("FlowText");bytes=Get<TextBlock>("ByteText");speed=Get<TextBlock>("SpeedText");
         activeCount=Get<TextBlock>("ActiveCount");
+        InitAbout();
         WireEndActions();
         list.ItemsSource=rows;Restore();InitRoutes();suppress=false;Guard();
         list.SelectionChanged+=(s,e)=>{if(!busy){RefreshSelection();Save();}};
@@ -210,6 +212,7 @@ internal partial class App
         remove.ToolTip=on?"请先关闭该应用的代理":"从列表移除，不删除程序";
         go.IsEnabled=toggle.IsEnabled=ready&&Item!=null;
         RouteButtons(ready);
+        Get<Button>("AboutBtn").IsEnabled=ready;
         toggle.Content=on?"关闭此代理":"仅开启代理";
         go.Content=on?"启动应用":"启动并代理";
         toggle.ToolTip=Item?.SwitchHelp;

@@ -43,11 +43,12 @@ internal static class Bundle {
         CheckPath(path);
         try{using(Checks.Pin(path,hash))return true;}catch{return false;}
     }
-    internal static void Prepare(){
+    internal static void Prepare(bool updaterOnly=false){
         CheckPath(Root);CheckPath(Runtime);
         using(var file=Self.GetManifestResourceStream("runtime.zip"))
         using(var z=new ZipArchive(file,ZipArchiveMode.Read)){
             foreach(var p in Payload.Digests){
+                if((p.Key==UpdateFiles.WorkerName)!=updaterOnly)continue;
                 string dest=Path.Combine(Runtime,p.Key);
                 if(Matches(dest,p.Value))continue;
                 var tmp=dest+"."+Guid.NewGuid().ToString("N")+".tmp";

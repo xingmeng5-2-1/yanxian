@@ -1,4 +1,4 @@
-沿线 2.0 · 第三方组件
+沿线 · 第三方组件
 本应用使用独立的、未修改的 Mihomo 命令行程序作为可选本地 SOCKS5 服务。没有集成 Clash Verge 客户端。
 Mihomo v1.19.36 (Windows amd64 compatible) — MetaCubeX, GPL v3; see Mihomo-LICENSE.txt.
 Binary: https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.36
