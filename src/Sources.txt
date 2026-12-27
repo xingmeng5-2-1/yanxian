@@ -1,0 +1,13 @@
+沿线 2.0 · 第三方组件
+本应用使用独立的、未修改的 Mihomo 命令行程序作为可选本地 SOCKS5 服务。没有集成 Clash Verge 客户端。
+Mihomo v1.19.36 (Windows amd64 compatible) — MetaCubeX, GPL v3; see Mihomo-LICENSE.txt.
+Binary: https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.36
+Corresponding source: https://github.com/MetaCubeX/mihomo/archive/refs/tags/v1.19.36.zip
+Build info: https://github.com/MetaCubeX/mihomo/tree/v1.19.36/.github/workflows
+YamlDotNet 16.3.0 — Antoine Aubry and contributors, MIT; see YamlDotNet-LICENSE.txt.
+Source: https://github.com/aaubry/YamlDotNet/tree/v16.3.0
+LocalRoute uses the modified ProxyBridge v4.4.0 Windows engine (MIT); see ProxyBridge-LICENSE.txt.
+Upstream: https://github.com/InterceptSuite/ProxyBridge/tree/v4.4.0_Windows/Windows/src
+WinDivert 2.2.2-A — see WinDivert-LICENSE.txt.
+Source: https://github.com/basil00/WinDivert/tree/v2.2.2
+

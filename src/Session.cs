@@ -25,7 +25,7 @@ internal sealed class Session : IDisposable
     int nextId;
     TaskCompletionSource<string> pending;
     [DllImport("kernel32.dll")] static extern bool GetNamedPipeClientProcessId(IntPtr handle,out uint pid);
-    public static string HostDir {get{return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"runtime");}}
+    public static string HostDir {get{return Bundle.Runtime;}}
     public async Task Start(string full,int port,bool udp)
     {
         var name=Guid.NewGuid().ToString("N");
@@ -45,7 +45,7 @@ internal sealed class Session : IDisposable
         if(proc==null)throw new Exception("无法启动转发组件。");
         var connect=pipe.WaitForConnectionAsync();
         for(int i=0;i<100&&!connect.IsCompleted;i++){
-            if(Finished)throw new Exception("中继未能连接。请解压全部文件，检查系统权限。");
+            if(Finished)throw new Exception("中继未能连接。请检查系统权限。");
             await Task.Delay(100);
         }
         if(!connect.IsCompleted)throw new Exception("等待中继超时。");

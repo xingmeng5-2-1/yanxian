@@ -9,16 +9,19 @@ using System.Text.RegularExpressions;
 using System.Collections.Generic;
 using System.Linq;
 #if ALONG_DESKTOP
-[assembly:System.Reflection.AssemblyVersion("1.4.0.0")]
+[assembly:System.Reflection.AssemblyTitle("沿线 · 订阅与应用代理")]
 #else
-[assembly:System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly:System.Reflection.AssemblyTitle("沿线 · 应用转发中继")]
 #endif
+[assembly:System.Reflection.AssemblyVersion("2.0.0.0")]
+[assembly:System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly:System.Reflection.AssemblyProduct("沿线 · 应用代理")]
 internal static class Checks
 {
     internal static readonly UTF8Encoding Utf8 = new UTF8Encoding(false,true);
     internal static readonly HashSet<string> Skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase){
-        "system","Registry","Idle","svchost","services","lsass","csrss","wininit","winlogon","dwm","smss","msmpeng","verge-mihomo","verge-mihomo-alpha","clash-verge","clash-verge-service","mihomo","clash","sing-box","xray","v2ray","RouteAgent","沿线启动器","proxybridge","proxybridge_cli","proxybridgesvc"};
+        "Yanxian.Mihomo",
+        "system","Registry","Idle","svchost","services","lsass","csrss","wininit","winlogon","dwm","smss","msmpeng","verge-mihomo","verge-mihomo-alpha","clash-verge","clash-verge-service","mihomo","clash","sing-box","xray","v2ray","RouteAgent","沿线启动器","沿线-2.0","沿线启动器-2.0","proxybridge","proxybridge_cli","proxybridgesvc"};
     internal static string PathOK(string path)
     {
         if (string.IsNullOrWhiteSpace(path)||path.Length>=260||!Regex.IsMatch(path,@"^[a-zA-Z]:\\")||path.IndexOfAny(new[]{'?', '*', ',', ';','"', '\n','\r','\t','|'})!=-1||path.IndexOf(':',2)!=-1||
@@ -27,7 +30,7 @@ internal static class Checks
         string full=Path.GetFullPath(path);
         if(!string.Equals(path,full,StringComparison.OrdinalIgnoreCase)||new DriveInfo(full.Substring(0,3)).DriveType==DriveType.Network)
             throw new Exception("只支持本机的完整程序路径。");
-        if (Skip.Contains(Path.GetFileNameWithoutExtension(full))||full.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.Windows)+@"\",StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(full,System.Reflection.Assembly.GetExecutingAssembly().Location,StringComparison.OrdinalIgnoreCase)||Skip.Contains(Path.GetFileNameWithoutExtension(full))||full.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.Windows)+@"\",StringComparison.OrdinalIgnoreCase))
             throw new Exception("不支持系统组件或代理核心，请选其他应用。");
         if(!File.Exists(full)) throw new FileNotFoundException("未找到应用，请重新添加 EXE。");
         return full;
@@ -43,7 +46,7 @@ internal static class Checks
         var f=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read);
         try {
             using(var sha=SHA256.Create()) if(BitConverter.ToString(sha.ComputeHash(f)).Replace("-","")!=digest)
-                throw new Exception("组件校验失败："+Path.GetFileName(file)+"，请重新解压完整包。");
+                throw new Exception("组件校验失败："+Path.GetFileName(file)+"，请重新下载沿线。");
             return f;
         } catch { f.Dispose();throw; }
     }
@@ -60,7 +63,7 @@ internal static class Checks
             c.ReceiveTimeout=2000; c.SendTimeout=2000;
             var op=c.BeginConnect(IPAddress.Loopback,port,null,null);
             using(var w=op.AsyncWaitHandle) if(!w.WaitOne(2200)) throw new TimeoutException("连接本机代理超时。");
-            try{c.EndConnect(op);}catch(SocketException){throw new Exception("端口未监听，请打开 Clash 并核对混合端口。");}
+            try{c.EndConnect(op);}catch(SocketException){throw new Exception("端口未监听，请核对本机 SOCKS5 端口。");}
             using(var s=c.GetStream()){
                 s.Write(new byte[]{5,1,0},0,3);var reply=ReadN(s,2);
                 if(reply[0]!=5||reply[1]!=0)throw new Exception("该端口不接受免密 SOCKS5，请核对代理类型。");

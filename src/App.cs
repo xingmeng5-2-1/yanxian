@@ -61,7 +61,7 @@ public class Entry : INotifyPropertyChanged
 internal partial class App
 {
     readonly ObservableCollection<Entry> rows=new ObservableCollection<Entry>();
-    readonly string config=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"沿线设置.txt");
+    readonly string config=Path.Combine(Bundle.Data,"沿线设置.txt");
     Window w;
     T Get<T>(string n) where T:class => (T)w.FindName(n);
     ListBox list; TextBox port; ComboBox mode;
@@ -77,34 +77,19 @@ internal partial class App
     static readonly Brush good=(Brush)new BrushConverter().ConvertFrom("#087969"), bad=(Brush)new BrushConverter().ConvertFrom("#B33C28");
     [STAThread]
     static int Main(string[] args){
-        bool snap=args.Length==2&&args[0]=="--preview";
-        if(snap){
-            Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
-            Console.SetError(new StreamWriter(Console.OpenStandardError(),new UTF8Encoding(false)){AutoFlush=true});
-        }
         using(var mx=new Mutex(true,@"Local\AlongLine_UI_v1",out bool owned)){
-            if(!owned&&!snap){MessageBox.Show("沿线已在运行。请先退出正在运行的版本，再打开 1.4。","沿线");return 1;}
+            if(!owned){MessageBox.Show("沿线已在运行。请先退出正在运行的版本，再打开 2.0。","沿线");return 1;}
+            App self=null;
             try{
+                Bundle.Init();
+                System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
                 var app=new Application();
-                var self=new App();
-                self.Init(snap);
-                if(snap){
-                    self.w.ShowInTaskbar=false;self.w.ShowActivated=false;self.w.Left=-30000;self.w.Top=-30000;
-                    self.w.WindowStartupLocation=WindowStartupLocation.Manual;
-                    self.w.ContentRendered+=async (s,e)=>{
-                        try {
-                            await self.Probe();
-                            await self.w.Dispatcher.InvokeAsync(()=>self.Preview(args[1]),DispatcherPriority.ApplicationIdle);
-                        }catch(Exception x){Console.Error.WriteLine(x);Environment.ExitCode=2;}
-                        self.w.Close();
-                    };
-                }
+                self=new App();self.Init(false);
                 app.Run(self.w);
-                return Environment.ExitCode;
-            }catch(Exception ex){
-                if(snap)Console.Error.WriteLine(ex.ToString());else MessageBox.Show(ex.Message,"沿线 · 无法打开",MessageBoxButton.OK,MessageBoxImage.Error);
-                return 2;
-            }
+                return 0;
+            }catch(Exception e){
+                MessageBox.Show(e.GetBaseException().Message,"沿线 · 无法打开",MessageBoxButton.OK,MessageBoxImage.Error);return 2;
+            }finally{if(self!=null){self.session?.Dispose();self.CloseCore();}}
         }
     }
     void Init(bool snap){
@@ -119,7 +104,7 @@ internal partial class App
         pt=Get<TextBlock>("ProxyText");title=Get<TextBlock>("StateTitle");info=Get<TextBlock>("StateHint");flows=Get<TextBlock>("FlowText");bytes=Get<TextBlock>("ByteText");speed=Get<TextBlock>("SpeedText");
         activeCount=Get<TextBlock>("ActiveCount");
         WireEndActions();
-        list.ItemsSource=rows;Restore();suppress=false;
+        list.ItemsSource=rows;Restore();InitRoutes();suppress=false;Guard();
         list.SelectionChanged+=(s,e)=>{if(!busy){RefreshSelection();Save();}};
         add.Click+=(s,e)=>{
             var d=new OpenFileDialog{Title="选择应用的主程序",Filter="应用程序 (*.exe)|*.exe",CheckFileExists=true,Multiselect=true};
@@ -129,18 +114,18 @@ internal partial class App
         remove.Click+=(s,e)=>{if(busy||Item==null||Item.Active)return;int i=list.SelectedIndex;rows.Remove(Item);list.SelectedIndex=Math.Min(i,rows.Count-1);Save();RefreshSelection();};
         port.TextChanged+=(s,e)=>Changed();
         mode.SelectionChanged+=(s,e)=>Changed();
-        test.Click+=async(s,e)=>await Probe(true);
+        test.Click+=async(s,e)=>await ProbeRoute(true);
         go.Click+=async(s,e)=>{if(busy||Item==null)return;if(Item.Active)Launch(Item.FullPath);else await Switch(Item,true);};
         toggle.Click+=async(s,e)=>await Switch(Item,false);
         w.AllowDrop=true;
         w.PreviewDragOver+=(s,e)=>{e.Effects=!busy&&!ending&&e.Data.GetDataPresent(DataFormats.FileDrop)?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;};
         w.Drop+=(s,e)=>{if(busy||ending||!e.Data.GetDataPresent(DataFormats.FileDrop))return;foreach(var f in (string[])e.Data.GetData(DataFormats.FileDrop))Add(f,true);Save();RefreshSelection();};
         w.Closing+=OnClose;
-        heartbeat.Tick+=async(s,e)=>{if(session!=null&&!busy&&!testing)await Probe();};
+        heartbeat.Tick+=async(s,e)=>{if(session!=null&&!busy&&!ending&&!testing)await ProbeRoute();};
         Idle();
-        if(!snap)w.ContentRendered+=async(s,e)=>await Probe();
+
     }
-    void Changed(){cycle++;pt.Text="等待检测本机代理";pt.Foreground=Brushes.SlateGray;if(session==null&&!busy)Idle();}
+    void Changed(){cycle++;RoutePending();if(session==null&&!busy)Idle();}
     string CurrentRoblox(){
         try{
             return new[]{Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)}
@@ -218,13 +203,13 @@ internal partial class App
     void RefreshSelection(){if(session==null)Idle();else Controls();}
     void Controls(){
         bool on=Item?.Active==true;
-        bool ready=!busy&&!ending;
+        bool ready=!busy&&!ending&&(!testing||session!=null);
         list.IsEnabled=add.IsEnabled=pick.IsEnabled=ready;
         port.IsEnabled=mode.IsEnabled=ready&&session==null;
         remove.IsEnabled=ready&&Item!=null&&!on;
         remove.ToolTip=on?"请先关闭该应用的代理":"从列表移除，不删除程序";
         go.IsEnabled=toggle.IsEnabled=ready&&Item!=null;
-        test.IsEnabled=ready&&!testing;
+        RouteButtons(ready);
         toggle.Content=on?"关闭此代理":"仅开启代理";
         go.Content=on?"启动应用":"启动并代理";
         toggle.ToolTip=Item?.SwitchHelp;
@@ -232,30 +217,14 @@ internal partial class App
     }
     void Idle(){
         Controls();flows.Text="0";bytes.Text="0 B";speed.Text="0 B/s";
-        if(Item==null)SetState("选择一个应用","添加 EXE 文件或从正在运行的程序中选择。");
+        if(BuiltIn&&Selected==null)SetState("先导入订阅",damaged?"订阅数据无法读取，点击上方导入按钮查看详情。":"点击上方「导入订阅，选择节点」，保存后打开左侧的应用开关。无需开启其他代理软件。");
+        else if(Item==null)SetState("选择一个应用","添加 EXE 文件或从正在运行的程序中选择。");
         else if(Checks.Running(Item.FullPath))SetState("应用已在运行","开关只代理新连接。要清理后台进程，请点「结束」，也可以右键选择「结束并重启」。");
         else SetState("尚未开启代理","点击应用右侧的开关，可同时代理多个应用。需要打开程序时，点击「启动并代理」。");
     }
-    async Task<bool> Probe(bool manual=false){
-        int id=++cycle;bool u=mode.SelectedIndex==0;
-        testing=true;test.IsEnabled=false;if(session==null||manual)pt.Text="正在检测本机代理…";
-        try{
-            int p=Checks.Port(port.Text);
-            await Task.Run(()=>Checks.CheckSocks(p,u));
-            if(id!=cycle||disposed)return false;
-            pt.Text=u?"SOCKS5 可用 · 支持 UDP 关联":"SOCKS5 可用 · TCP";
-            pt.Foreground=good;pt.ToolTip="本机 SOCKS5 协商通过，不代表目标应用已有实际流量。";if(manual){Save();if(session==null&&!busy)Idle();}
-            return true;
-        }catch(Exception ex){
-            if(id!=cycle||disposed)return false;
-            pt.Text="本机代理不可用";pt.Foreground=bad;pt.ToolTip=ex.Message;
-            if(session==null)SetState("代理检测未通过",ex.Message,true);else SetState("上游连接异常","请检查 Clash 是否运行。规则仍开启，转发可能失败。",true);
-            return false;
-        }finally{testing=false;test.IsEnabled=!busy&&!ending;}
-    }
     static string Format(long v){string[] unit={"B","KB","MB","GB","TB"};double x=v;int i=0;while(x>=1024&&i<4){x/=1024;i++;}return x.ToString(i==0?"0":"0.#")+" "+unit[i];}
     void Launch(string full){
-        if(session==null||!session.Started||session.Finished){Notice("中继未运行，未启动应用。");return;}
+        if(session==null||!session.Started||session.Finished||(BuiltIn&&(core==null||!core.Alive))){Notice("代理未运行，未启动应用。");return;}
         try{
             Checks.PathOK(full);
             if(Checks.Running(full)){Notice("应用已在运行。旧连接不会重建；可右键该应用选择「结束并重启」。");return;}
@@ -269,7 +238,7 @@ internal partial class App
         if(waiting>=6){SetState("UDP 暂无回包","应用持续发送，但已 "+waiting+" 秒未见 UDP 回包。请检查当前节点的 UDP 线路。",true);return;}
         if(DateTime.UtcNow<warnUntil){
             SetState(warning==1?"UDP 转发异常":warning==2?"上游连接失败":"本机转发异常",
-              warning==1?"本机 UDP 关联或发送出现错误，请检查 Clash。":warning==2?"近期有 SOCKS5 连接失败，请检查当前节点。":"本机网络转发报告错误。请在本局结束后检查其他网络工具。",true);return;
+              warning==1?"本机 UDP 关联或发送出现错误，请检查当前节点的 UDP 支持。":warning==2?"近期有 SOCKS5 连接失败，请检查当前节点。":"本机网络转发报告错误。请在本局结束后检查其他网络工具。",true);return;
         }
         bool recent=(DateTime.UtcNow-receivedAt).TotalSeconds<3;
         if(n>0)SetState(recent?"已收到回传流量":"等待新数据",recent?"中继有流量回传。关闭单个开关只停止接管该应用的新连接，其他开关不受影响。":"连接仍在，近期未观察到新回包。静止画面或空闲连接也会出现这种情况。");
@@ -277,11 +246,12 @@ internal partial class App
     }
     async void SwitchRow(Entry row){await Switch(row,false);}
     async Task Switch(Entry row,bool start){
-        if(busy||ending||disposed||closing||row==null||!rows.Contains(row))return;
+        if(busy||selecting||ending||disposed||closing||row==null||testing&&session==null||!rows.Contains(row))return;
         list.SelectedItem=row;
         if(row.Active&&CountOn==1){await End();return;}
+        if(session==null&&BuiltIn&&Selected==null&&!await EditRoutes())return;
         string full=row.FullPath;int p;bool u=mode.SelectedIndex==0;
-        try{if(!row.Active)Checks.PathOK(full);p=Checks.Port(port.Text);}catch(Exception ex){Notice(ex.Message);return;}
+        try{if(!row.Active)Checks.PathOK(full);p=BuiltIn?0:Checks.Port(port.Text);}catch(Exception ex){Notice(ex.Message);return;}
         if(start&&Checks.Running(full)){
             if(!Confirm("该应用已在运行，现有连接不会切换。是否仅为它的新连接开启代理？"))return;
             start=false;
@@ -301,17 +271,19 @@ internal partial class App
             if(error==null)row.SetActive(enable);
             busy=false;Controls();
             if(error!=null){Notice("未更改此应用的代理："+error);return;}
-            SetState(enable?"规则已开启":"此应用代理已关闭",row.Title+(enable?" 的新连接将通过本机代理。":" 的新连接不再接管。已有连接可能继续转发。"));
+            SetState(enable?"规则已开启":"此应用代理已关闭",row.Title+(enable?" 的新连接将通过所选出口。":" 的新连接不再接管。已有连接可能继续转发。"));
             if(start&&enable)Launch(full);
             return;
         }
-        if(!Confirm("为以下程序的新 "+(u?"TCP 和 UDP":"TCP")+" 连接开启转发：\n"+full+"\n→ 127.0.0.1:"+p+"（SOCKS5）\n\n首次开启需要管理员权限以加载 WinDivert 驱动。它在系统网络层工作，可能影响其他连接或与游戏保护冲突。不会修改防火墙、系统代理或 Clash 配置。\n\n本次会话中，你可用其他应用的开关追加规则，无需再次授权。关闭最后一个开关将停止中继，后续连接可能直连。确定继续？"))return;
+        if(!Confirm("为以下程序的新 "+(u?"TCP 和 UDP":"TCP")+" 连接开启转发：\n"+full+"\n→ "+(BuiltIn?"内置节点 · "+Selected.Name+"（独立端口）":"127.0.0.1:"+p+"（SOCKS5）")+"\n\n首次开启需要管理员权限以加载 WinDivert 驱动。它在系统网络层工作，可能影响其他连接或与游戏保护冲突。不会修改防火墙、系统代理或其他代理软件配置。\n\n本次会话中，你可用其他应用的开关追加规则，无需再次授权。关闭最后一个开关将停止中继，后续连接可能直连。确定继续？"))return;
         Save(); busy=true;Controls();receiving=false;flows.Text="0";bytes.Text="0 B";
-        if(!await Probe()){busy=false;Controls();return;}
+        if(!await ProbeRoute(false,true)){busy=false;Controls();return;}
+        if(BuiltIn)p=core.Port;
         var s=new Session();Attach(s);Controls();SetState("正在开启代理","等待中继就绪。请在系统提示时核对并确认授权。");
         waiting=warning=0;warnUntil=receivedAt=DateTime.MinValue;speed.Text="0 B/s";
         try{
             await s.Start(full,p,u);
+            if(BuiltIn&&!core.Alive)throw new IOException("独立核心已停止。");
             if(!s.Started||s.Finished)throw new IOException("中继已退出。");
             row.SetActive(true);busy=false;Controls();UpdateState(0,0,0);heartbeat.Start();
             if(start)Launch(full);
@@ -337,28 +309,22 @@ internal partial class App
         busy=true;Controls();heartbeat.Stop();cycle++;
         bool ok=await s.Stop();
         foreach(var row in rows)row.SetActive(false);
-        session=null;busy=false;Controls();speed.Text="0 B/s";flows.Text="0";
+        session=null;CloseCore();RoutePending();busy=false;Controls();speed.Text="0 B/s";flows.Text="0";
         return ok;
     }
     async Task End(){
         var s=session;if(s==null||busy)return;
         SetState("正在停止代理","正在释放本次转发规则，请稍候。");
         var ok=await Shutdown(s);
-        SetState(ok?"代理已停止":"中继仍在退出",ok?"后续连接可能直连。空闲驱动可在重启后卸载，详见使用说明。":"请先退出目标程序，等待 RouteAgent.exe 结束后再试。",!ok);
+        SetState(ok?"代理已停止":"中继仍在退出",ok?"后续连接可能直连。所有应用的转发已关闭。":"请先退出目标程序，等待 RouteAgent.exe 结束后再试。",!ok);
     }
     async void OnClose(object sender,CancelEventArgs e){
         if(closing)return;
-        if(busy||ending){e.Cancel=true;return;}
+        if(busy||ending||selecting||testing&&session==null){e.Cancel=true;return;}
         if(session!=null){
             e.Cancel=true;if(!Confirm("退出会停止全部应用的代理，后续连接可能直连。是否确认退出？"))return;
             await End();closing=true;disposed=true;Save();_=w.Dispatcher.BeginInvoke(new Action(w.Close));return;
         }
         disposed=true;Save();
-    }
-    void Preview(string dest){
-        w.UpdateLayout();var pane=(FrameworkElement)w.Content;
-        var bmp=new RenderTargetBitmap((int)Math.Ceiling(pane.ActualWidth),(int)Math.Ceiling(pane.ActualHeight),96,96,PixelFormats.Pbgra32);
-        bmp.Render(pane);var e=new PngBitmapEncoder();e.Frames.Add(BitmapFrame.Create(bmp));using(var output=File.Create(dest))e.Save(output);
-        Console.WriteLine("UI rows="+rows.Count+" selected="+Item?.FileName+" proxy="+pt.Text+" layout="+bmp.PixelWidth+"x"+bmp.PixelHeight);
     }
 }
