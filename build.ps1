@@ -19,6 +19,10 @@ $run    = Join-Path $root 'runtime'
 $dist   = Join-Path $root 'dist'
 foreach ($dir in $cache,$obj,$run,$dist) { [void][IO.Directory]::CreateDirectory($dir) }
 $utf8 = [Text.UTF8Encoding]::new($false,$true)
+$version = [IO.File]::ReadAllText("$PSScriptRoot\VERSION",$utf8).Trim()
+if ($version -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') { throw 'VERSION 应为三段版本号，例如 2.1.0。' }
+$versionFile = "$obj\Version.cs"
+[IO.File]::WriteAllText($versionFile,'[assembly:System.Reflection.AssemblyVersion("'+$version+'.0")]',$utf8)
 
 # 找到同时提供 MSVC x64 和 Roslyn 的工具集，以及配套的 Windows SDK。
 $pf = [Environment]::GetFolderPath('ProgramFilesX86')
@@ -138,10 +142,13 @@ $icon = "$obj\Line.ico"
 
 Push-Location -LiteralPath $source
 try {
-    & $csc @common /win32manifest:relay.manifest "/out:$run\RouteAgent.exe" Shared.cs Agent.cs "$obj\Digests.cs"
+    & $csc @common /win32manifest:relay.manifest "/out:$run\RouteAgent.exe" Shared.cs Agent.cs "$obj\Digests.cs" $versionFile
     if ($LASTEXITCODE) { throw "RouteAgent 编译失败 ($LASTEXITCODE)" }
 
-    $items = @('LocalRoute.dll','WinDivert.dll','WinDivert64.sys','RouteAgent.exe','Yanxian.Mihomo.exe','WinDivert-LICENSE.txt','ProxyBridge-LICENSE.txt','Mihomo-LICENSE.txt','YamlDotNet-LICENSE.txt','Sources.txt')
+    & $csc @common @wpf /win32manifest:app.manifest "/out:$run\Yanxian.Update.exe" UpdateFiles.cs UpdateWorker.cs $versionFile
+    if ($LASTEXITCODE) { throw "更新组件编译失败 ($LASTEXITCODE)" }
+
+    $items = @('LocalRoute.dll','WinDivert.dll','WinDivert64.sys','RouteAgent.exe','Yanxian.Mihomo.exe','Yanxian.Update.exe','WinDivert-LICENSE.txt','ProxyBridge-LICENSE.txt','Mihomo-LICENSE.txt','YamlDotNet-LICENSE.txt','Sources.txt')
     $hashes = ($items | ForEach-Object { '{"'+$_+'","'+(Digest "$run\$_")+'"}' }) -join ','
     $code = 'using System.Collections.Generic; internal static class Payload { internal static readonly Dictionary<string,string> Digests = new Dictionary<string,string>{'+$hashes+'}; } internal static class PinnedHost{ public const string Hash="'+(Digest "$run\RouteAgent.exe")+'"; }'
     [IO.File]::WriteAllText("$obj\Payload.cs",$code,$utf8)
@@ -158,15 +165,15 @@ try {
 
     # WPF 的 clr-namespace 引用需要保留这一程序集名称，仅在分发时重命名文件。
     $exe = "$obj\沿线启动器.exe"
-    & $csc @common @wpf /define:ALONG_DESKTOP /win32manifest:app.manifest "/win32icon:$icon" "/out:$exe" /r:System.Web.dll /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.Net.Http.dll "/r:$yaml" "/resource:$yaml,YamlDotNet.dll" "/resource:$zip,runtime.zip" /resource:Main.xaml,Main.xaml /resource:Nodes.xaml,Nodes.xaml "/resource:$icon,Line.ico" Shared.cs Session.cs App.cs AppProcesses.cs EndApp.cs RoutePanel.cs Runtime.cs Subscriptions.cs Library.cs Import.cs ShareLinks.cs OutboundImport.cs "$obj\Payload.cs"
+    & $csc @common @wpf /define:ALONG_DESKTOP /win32manifest:app.manifest "/win32icon:$icon" "/out:$exe" /r:System.Web.dll /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.Net.Http.dll "/r:$yaml" "/resource:$yaml,YamlDotNet.dll" "/resource:$zip,runtime.zip" /resource:Main.xaml,Main.xaml /resource:Nodes.xaml,Nodes.xaml /resource:About.xaml,About.xaml "/resource:$icon,Line.ico" Shared.cs Session.cs App.cs AppProcesses.cs EndApp.cs RoutePanel.cs Runtime.cs Subscriptions.cs Library.cs Import.cs ShareLinks.cs OutboundImport.cs About.cs ReleaseClient.cs UpdateFiles.cs OnlineUpdate.cs $versionFile "$obj\Payload.cs"
     if ($LASTEXITCODE) { throw "启动器编译失败 ($LASTEXITCODE)" }
 } finally { Pop-Location }
 
-$portable = "$dist\Yanxian-2.0.0-Portable-x64.exe"
+$portable = "$dist\Yanxian-$version-Portable-x64.exe"
 Copy-Item -LiteralPath $exe -Destination $portable -Force
 Write-Host "$portable  SHA256 $(Digest $portable)"
 if (!$PortableOnly) {
-    $setup = "$dist\Yanxian-2.0.0-Setup-x64.exe"
+    $setup = "$dist\Yanxian-$version-Setup-x64.exe"
     & "$PSScriptRoot\setup\src\build.ps1" -InputExe $portable -Icon $icon -OutputExe $setup
     if ($LASTEXITCODE -or !(Test-Path -LiteralPath $setup)) { throw '安装器编译失败。' }
     Write-Host "$setup  SHA256 $(Digest $setup)"
