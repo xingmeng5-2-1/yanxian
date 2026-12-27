@@ -16,8 +16,6 @@ using System.Windows.Media.Imaging;
 
 [assembly: AssemblyTitle("沿线安装程序")]
 [assembly: AssemblyProduct("沿线 · 应用代理")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 internal sealed class SetupUI
@@ -35,6 +33,9 @@ internal sealed class SetupUI
         var assembly = typeof(SetupUI).Assembly;
         using (var data = assembly.GetManifestResourceStream("Setup.xaml"))
             window = (Window)XamlReader.Load(data);
+        string version = assembly.GetName().Version.ToString(3);
+        window.Title += " " + version;
+        Get<TextBlock>("VersionLabel").Text = version;
         using (var image = assembly.GetManifestResourceStream("Line.ico"))
         {
             var decoder = new IconBitmapDecoder(image, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
@@ -87,7 +88,8 @@ internal sealed class SetupUI
             catch { }
             string choice = SetupShell.Choose(new WindowInteropHelper(window).Handle, start);
             if (String.IsNullOrEmpty(choice)) return;
-            string folderName = String.Equals(Path.GetFileName(choice), Installer.Folder, StringComparison.OrdinalIgnoreCase)
+            string folderName = File.Exists(Path.Combine(choice, Installer.AppName)) ||
+                String.Equals(Path.GetFileName(choice), Installer.Folder, StringComparison.OrdinalIgnoreCase)
                 ? choice : Path.Combine(choice, Installer.Folder);
             location.Text = Installer.Normalize(folderName);
             location.CaretIndex = location.Text.Length;
@@ -121,7 +123,11 @@ internal sealed class SetupUI
             var exe = await Task.Run(() => Installer.Install(dir, (n,msg) => window.Dispatcher.Invoke(() => {
                 status.Text = msg;
                 bar.Value = n;
-            })));
+            }), path => window.Dispatcher.Invoke(() => MessageBox.Show(window,
+                "检测到官方旧版沿线。要将以下启动器升级到 " + Get<TextBlock>("VersionLabel").Text +
+                " 吗？\n\n" + path + "\n\n将替换原程序，保留现有订阅、应用列表和快捷方式。请先退出沿线。",
+                "确认升级沿线", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)
+                == MessageBoxResult.Yes)));
             done = true;
             status.Text = "正在设置快捷方式";
             bar.Value = 95;
@@ -154,10 +160,15 @@ internal sealed class SetupUI
                 result.Text += " 未能创建" + String.Join("、", bad) + "快捷方式。";
             }
             hint.Foreground = Brushes.SlateGray;
-            hint.Text = "若旧版正在运行，请先退出旧版。首次开启应用转发时才会请求管理员权限。";
+            hint.Text = "今后可从「关于项目」检查更新。首次开启应用转发时才会请求管理员权限。";
             cancel.Visibility = Visibility.Collapsed;
             install.Content = "完成";
             status.Text = "启动器 SHA-256 校验通过";
+        }
+        catch (OperationCanceledException)
+        {
+            install.Content = "立即安装";
+            status.Text = "已取消升级，原文件未更改";
         }
         catch (Exception ex)
         {

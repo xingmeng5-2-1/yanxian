@@ -1,11 +1,19 @@
 param(
-    [string]$InputExe = (Join-Path $PSScriptRoot '..\..\build\沿线启动器.exe'),
-    [string]$Icon = (Join-Path $PSScriptRoot '..\..\src\Line.ico'),
-    [string]$OutputExe = (Join-Path $PSScriptRoot '..\build\Yanxian-2.0.0-Setup-x64.exe')
+    [string]$InputExe = (Join-Path $PSScriptRoot '..\..\build\obj\沿线启动器.exe'),
+    [string]$Icon = (Join-Path $PSScriptRoot '..\..\build\obj\Line.ico'),
+    [string]$OutputExe
 )
 $ErrorActionPreference = 'Stop'
 $launcher = (Get-Item -LiteralPath $InputExe).FullName
 $logo = (Get-Item -LiteralPath $Icon).FullName
+$identity = [Reflection.AssemblyName]::GetAssemblyName($launcher)
+if ($identity.Name -cne '沿线启动器' -or $identity.Version.Revision -ne 0) {
+    throw 'Expected the Yanxian launcher with a three-part release version.'
+}
+$version = $identity.Version.ToString(4)
+if (!$OutputExe) {
+    $OutputExe = Join-Path $PSScriptRoot "..\build\Yanxian-$($identity.Version.ToString(3))-Setup-x64.exe"
+}
 $result = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputExe)
 if ($result -eq $launcher -or [IO.Path]::GetExtension($result) -ne '.exe') {
     throw 'Choose a separate .exe for the setup output.'
@@ -26,6 +34,10 @@ try {
     Copy-Item -LiteralPath $launcher -Destination 'Launcher.bin'
     Copy-Item -LiteralPath $logo -Destination 'Line.ico'
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Setup.xaml') -Destination 'Setup.xaml'
+    $manifest = [xml][IO.File]::ReadAllText("$PSScriptRoot\setup.manifest")
+    $manifest.assembly.assemblyIdentity.version = $version
+    $manifest.Save("$obj\setup.manifest")
+    [IO.File]::WriteAllText("$obj\Version.cs", '[assembly:System.Reflection.AssemblyVersion("'+$version+'")]')
     $sha = (Get-FileHash -LiteralPath 'Launcher.bin' -Algorithm SHA256).Hash
     [IO.File]::WriteAllText((Join-Path $obj 'SHA256.txt'), $sha, [Text.Encoding]::ASCII)
     Write-Host "Launcher SHA256: $sha"
@@ -33,7 +45,7 @@ try {
         '/nologo', '/target:winexe', '/platform:x64', '/deterministic+', '/optimize+',
         '/utf8output', '/codepage:65001', '/langversion:latest',
         '/r:System.dll', '/r:System.Core.dll', '/r:System.Xml.dll',
-        '/win32icon:Line.ico', "/win32manifest:$PSScriptRoot\setup.manifest",
+        '/win32icon:Line.ico', '/win32manifest:setup.manifest', 'Version.cs',
         '/resource:Launcher.bin,Yanxian.exe', '/resource:SHA256.txt,SHA256.txt',
         '/resource:Line.ico,Line.ico', '/resource:Setup.xaml,Setup.xaml',
         "/out:$result", "$PSScriptRoot\Installer.cs", "$PSScriptRoot\Setup.cs", "$PSScriptRoot\Shell.cs"
@@ -43,7 +55,7 @@ try {
     Get-FileHash -LiteralPath $result -Algorithm SHA256
 } finally {
     Pop-Location
-    foreach ($name in 'Launcher.bin','Line.ico','Setup.xaml','SHA256.txt') {
+    foreach ($name in 'Launcher.bin','Line.ico','Setup.xaml','SHA256.txt','setup.manifest','Version.cs') {
         $file = Join-Path $obj $name
         if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) }
     }

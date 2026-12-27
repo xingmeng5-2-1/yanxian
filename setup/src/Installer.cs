@@ -4,13 +4,16 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 // The launcher already embeds its own runtime. Install just that one file,
-// never a second copy of the core, and never overwrite a different executable.
+// never a second copy of the core. Only the original official release without
+// an online updater can be replaced, and only after explicit confirmation.
 internal static class Installer
 {
-    internal const string Folder = "沿线 2.0";
+    internal const string Folder = "沿线";
     internal const string AppName = "沿线启动器.exe";
+    const string LegacyHash = "36A3D5BD10F8EF81EC0C31AADBB62B73755B0D127FBE7857C00CE4539B0E87BC";
     static readonly StringComparer Same = StringComparer.OrdinalIgnoreCase;
 
     internal static string Suggested => Path.Combine(
@@ -88,7 +91,22 @@ internal static class Installer
         return path;
     }
 
-    internal static string Install(string requested, Action<int,string> report)
+    static void Upgrade(string temp, string target)
+    {
+        // The launcher exits if this mutex already exists. Hold it until
+        // replacement is complete; do not terminate any running program.
+        using (var guard = new Mutex(false, @"Local\AlongLine_UI_v1", out bool first))
+        {
+            if (!first) throw new IOException("沿线正在运行，请先退出后重试。");
+            Normalize(Path.GetDirectoryName(target));
+            CheckPath(target, false);
+            using (var old = File.Open(target, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                if (!Valid(old, LegacyHash)) throw new IOException("原文件已改变，已取消升级。");
+            File.Replace(temp, target, null);
+        }
+    }
+
+    internal static string Install(string requested, Action<int,string> report, Func<string,bool> confirmUpgrade)
     {
         string dir = Normalize(requested);
         string target = Path.Combine(dir, AppName);
@@ -98,6 +116,7 @@ internal static class Installer
         {
             if (!Valid(source, expected))
                 throw new InvalidDataException("安装包未通过 SHA-256 校验，请重新下载。");
+            bool upgrade = false;
             report(30, "正在检查安装目录");
             if (Directory.Exists(dir))
             {
@@ -110,8 +129,11 @@ internal static class Installer
                     {
                         if (existing.Length == source.Length && Valid(existing, expected))
                             return target;
+                        if (!Valid(existing, LegacyHash) || typeof(Installer).Assembly.GetName().Version <= new Version(2,0,0,0))
+                            throw new IOException("已有其他版本或同名程序，未覆盖。请在原程序内检查更新，或另选空目录。");
                     }
-                    throw new IOException("已有不同版本或同名程序，未覆盖。请另选一个空目录。");
+                    if (!confirmUpgrade(target)) throw new OperationCanceledException();
+                    upgrade = true;
                 }
             }
 
@@ -134,7 +156,8 @@ internal static class Installer
                 }
                 // Same-volume rename. File.Move will not replace a file that
                 // appeared after the initial directory check.
-                File.Move(temp, target);
+                if (upgrade) Upgrade(temp, target);
+                else File.Move(temp, target);
                 ours = false;
                 return target;
             }

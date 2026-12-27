@@ -1,5 +1,5 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="安装沿线 2.0" Width="606" SizeToContent="Height" ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
+        Title="安装沿线" Width="606" SizeToContent="Height" ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
         Background="#F3F7F6" FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13" Foreground="#192F32"
         UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display">
   <Window.Resources>
@@ -49,7 +49,7 @@
           <StackPanel Orientation="Horizontal">
             <TextBlock x:Name="TitleText" Text="安装沿线" FontSize="23" FontWeight="Bold"/>
             <Border Margin="11,1,0,0" VerticalAlignment="Center" Background="#E6F5F0" CornerRadius="6" Padding="8,3">
-              <TextBlock Text="2.0.0" Foreground="#087969" FontSize="12" FontFamily="Segoe UI" FontWeight="SemiBold"/>
+              <TextBlock x:Name="VersionLabel" Foreground="#087969" FontSize="12" FontFamily="Segoe UI" FontWeight="SemiBold"/>
             </Border>
           </StackPanel>
           <TextBlock x:Name="Subtitle" Text="独立代理核心  ·  订阅与节点管理  ·  Windows 10 / 11 x64" Foreground="#587271" Margin="0,5,0,0"/>
@@ -76,7 +76,7 @@
                      FontSize="13" Foreground="#1D3635" AutomationProperties.Name="安装文件夹" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
           </Border>
         </DockPanel>
-        <TextBlock x:Name="Hint" Text="请输入新目录或空文件夹。浏览选择上级目录时，将添加「沿线 2.0」子目录。" TextWrapping="Wrap" FontSize="12" LineHeight="18" Margin="0,9,0,0" Foreground="#637B79"/>
+        <TextBlock x:Name="Hint" Text="首次安装请选择上级目录，将自动添加「沿线」子目录。升级旧版请退出沿线，直接选择原安装目录。" TextWrapping="Wrap" FontSize="12" LineHeight="18" Margin="0,9,0,0" Foreground="#637B79"/>
         <Border Height="1" Margin="0,15,0,10" Background="#E5ECEB"/>
         <StackPanel x:Name="Tasks" Orientation="Horizontal">
           <CheckBox x:Name="Desktop" IsChecked="True" Content="创建桌面快捷方式" Margin="0,0,28,0"/>
