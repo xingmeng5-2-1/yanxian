@@ -29,7 +29,7 @@ internal static class SetupShell {
         try{
             dialog.GetOptions(out uint options);
             dialog.SetOptions(options|0x20u|0x40u|0x800u|0x02000000u|8u);
-            dialog.SetTitle("选择安装文件夹");dialog.SetOkButtonLabel("选择文件夹");
+            dialog.SetTitle("选择「沿线 2.0」的上级目录");dialog.SetOkButtonLabel("选择文件夹");
             Guid id=typeof(IShellItem).GUID;
             if(!string.IsNullOrEmpty(start)&&Directory.Exists(start)&&SHCreateItemFromParsingName(start,IntPtr.Zero,ref id,out initial)>=0)
                 dialog.SetFolder(initial);
@@ -69,7 +69,7 @@ internal static class SetupShell {
     internal static string Link(string folder,string exe){
         if(string.IsNullOrEmpty(folder)||!Directory.Exists(folder))throw new IOException("未找到快捷方式目录。");
         for(int i=1;i<=50;i++){
-            var file=Path.Combine(folder,"沿线启动器"+(i==1?"":" ("+i+")")+".lnk");
+            var file=Path.Combine(folder,"沿线 2.0"+(i==1?"":" ("+i+")")+".lnk");
             if(File.Exists(file)||Directory.Exists(file)){
                 if(Matches(file,exe))return file;
                 continue;
@@ -78,7 +78,7 @@ internal static class SetupShell {
             var link=(IShellLink)Make(ClassLink);
             try{
                 link.SetPath(exe);link.SetWorkingDirectory(Path.GetDirectoryName(exe));
-                link.SetIconLocation(exe,0);link.SetDescription("沿线 · 应用代理启动器");
+                link.SetIconLocation(exe,0);link.SetDescription("沿线 2.0 · 应用代理启动器");
                 ((IPersistFile)link).Save(temp,true);
                 if(!Matches(temp,exe))throw new IOException("快捷方式校验失败。");
                 File.Move(temp,file);
